@@ -138,6 +138,37 @@ def export_pi_structures(conn, output_dir):
     except Exception as e:
         print(f"  [!] Error generating PI structures map: {e}")
 
+def export_slim_planets(conn, output_dir):
+    """Generates a slim SDE_Planets.csv mapping celestial itemIDs to planet types."""
+    print("Generating SDE_Planets.csv (Slim Celestial Map)...", flush=True)
+    cursor = conn.cursor()
+
+    query = """
+        SELECT 
+            d.itemID,
+            d.solarSystemID,
+            d.typeID,
+            t.typeName,
+            d.itemName
+        FROM mapDenormalize d
+        JOIN invTypes t ON d.typeID = t.typeID
+        WHERE d.groupID = 7
+        ORDER BY d.solarSystemID ASC, d.itemID ASC
+    """
+    try:
+        cursor.execute(query)
+        results = cursor.fetchall()
+        file_path = os.path.join(output_dir, "SDE_Planets.csv")
+
+        with open(file_path, mode='w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(['itemID', 'solarSystemID', 'typeID', 'typeName', 'itemName'])
+            writer.writerows(results)
+
+        print(f"  -> Success! Wrote {len(results)} planets to {file_path}", flush=True)
+    except Exception as e:
+        print(f"  [!] Error generating slim planets: {e}", flush=True)
+
 def export_encryptor_matrix(conn, output_dir):
     """Generates the custom SDE_Encryptor_Matrix.csv mapping Type IDs to their Dogma multipliers."""
     print("Generating SDE_Encryptor_Matrix.csv (The Encryptor Matrix)...")
