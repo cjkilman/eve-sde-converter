@@ -144,7 +144,7 @@ jobs:
       - name: Export Tables to CSV
         run: |
           mkdir -p csv-exports
-          python3 export_csvs.py
+          python3 -u export_csvs.py
           if [ -d "../eve-sde-dump" ]; then
             mv ../eve-sde-dump/*.csv ./csv-exports/
           else

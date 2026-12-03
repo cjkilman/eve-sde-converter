@@ -4,17 +4,20 @@ import os
 
 # --- CONFIGURATION ---
 DB_NAME = "eve.db"
-OUTPUT_DIR = "../eve-sde-dump" 
+OUTPUT_DIR = "../eve-sde-dump"
+
 
 def is_tq_safe(text):
-    if not text: return True
+    if not text:
+        return True
     return all(ord(char) < 128 for char in text)
+
 
 def export_repro_bonuses(conn, output_dir):
     """Generates the custom specializedReprocessingBonuses.csv for the Google Sheet Omni-Map."""
-    print("Generating specializedReprocessingBonuses.csv (Custom Omni-Map)...")
+    print("Generating specializedReprocessingBonuses.csv (Custom Omni-Map)...", flush=True)
     cursor = conn.cursor()
-    
+
     query = """
         SELECT 
             t.typeName, 
@@ -32,17 +35,19 @@ def export_repro_bonuses(conn, output_dir):
         cursor.execute(query)
         results = cursor.fetchall()
         file_path = os.path.join(output_dir, "specializedReprocessingBonuses.csv")
-        
+
+        written = 0
         with open(file_path, mode='w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerow(['ItemName', 'Category', 'Multiplier'])
 
             for row in results:
                 name, category, raw_bonus = row
-                if not is_tq_safe(name):
+                if not is_tq_safe(name) or raw_bonus is None:
                     continue
-                multiplier = 1.0 + (raw_bonus / 100.0)
+                multiplier = 1.0 + (float(raw_bonus) / 100.0)
                 writer.writerow([name, category, round(multiplier, 4)])
+                written += 1
 
             # --- Inject Static Structure/Rig Base Yields ---
             writer.writerow(['Standard NPC Station', 'Rig_Base_Scrap', 0.50])
@@ -53,13 +58,54 @@ def export_repro_bonuses(conn, output_dir):
             writer.writerow(['Tatara (T2 Ore Rig - High Sec)', 'Rig_Base_Ore', 0.54])
             writer.writerow(['Tatara (T2 Ore Rig - Low/Null/WH)', 'Rig_Base_Ore', 0.552])
 
-        print(f"  -> Success! Wrote {len(results)} dynamic modifiers and structure bases to {file_path}")
+        print(f"  -> Success! Wrote {written} dynamic modifiers and structure bases to {file_path}", flush=True)
     except Exception as e:
-        print(f"  [!] Error generating repro bonuses: {e}")
+        print(f"  [!] Error generating repro bonuses: {e}", flush=True)
+        raise
+
+
+def export_slim_planets(conn, output_dir):
+    """Generates a slim SDE_Planets.csv mapping celestial itemIDs to planet types."""
+    print("Generating SDE_Planets.csv (Slim Celestial Map)...", flush=True)
+    cursor = conn.cursor()
+
+    query = """
+        SELECT 
+            d.itemID,
+            d.solarSystemID,
+            d.typeID,
+            t.typeName,
+            COALESCE(
+                NULLIF(d.itemName, ''),
+                n.itemName,
+                s.solarSystemName || ' ' || COALESCE(d.celestialIndex, '')
+            ) as itemName
+        FROM mapDenormalize d
+        JOIN invTypes t ON d.typeID = t.typeID
+        LEFT JOIN invNames n ON d.itemID = n.itemID
+        LEFT JOIN mapSolarSystems s ON d.solarSystemID = s.solarSystemID
+        WHERE t.groupID = 7
+        ORDER BY d.solarSystemID ASC, d.itemID ASC
+    """
+    try:
+        cursor.execute(query)
+        results = cursor.fetchall()
+        file_path = os.path.join(output_dir, "SDE_Planets.csv")
+
+        with open(file_path, mode='w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(['itemID', 'solarSystemID', 'typeID', 'typeName', 'itemName'])
+            writer.writerows(results)
+
+        print(f"  -> Success! Wrote {len(results)} planets to {file_path}", flush=True)
+    except Exception as e:
+        print(f"  [!] Error generating slim planets: {e}", flush=True)
+        raise
+
 
 def export_ore_skill_map(conn, output_dir):
     """Generates the bridge between Ore/Ice/Scrap and the 2% bonus skills."""
-    print("Generating SDE_oreProcessingGroups.csv (The Skill Bridge)...")
+    print("Generating SDE_oreProcessingGroups.csv (The Skill Bridge)...", flush=True)
     cursor = conn.cursor()
 
     query = """
@@ -104,15 +150,17 @@ def export_ore_skill_map(conn, output_dir):
             writer.writerow(['typeID', 'requiredSkill'])
             writer.writerows(results)
 
-        print(f"  -> Success! Wrote {len(results)} skill mappings to {file_path}")
+        print(f"  -> Success! Wrote {len(results)} skill mappings to {file_path}", flush=True)
     except Exception as e:
-        print(f"  [!] Error generating skill map: {e}")
+        print(f"  [!] Error generating skill map: {e}", flush=True)
+        raise
+
 
 def export_pi_structures(conn, output_dir):
     """Generates SDE_PI_Structures.csv for Planetary Infrastructure pins."""
-    print("Generating SDE_PI_Structures.csv (Planetary Infrastructure)...")
+    print("Generating SDE_PI_Structures.csv (Planetary Infrastructure)...", flush=True)
     cursor = conn.cursor()
-    
+
     query = """
         SELECT 
             t.typeID,
@@ -128,52 +176,23 @@ def export_pi_structures(conn, output_dir):
         cursor.execute(query)
         results = cursor.fetchall()
         file_path = os.path.join(output_dir, "SDE_PI_Structures.csv")
-        
+
         with open(file_path, mode='w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerow(['typeID', 'groupID', 'typeName', 'volume', 'capacity'])
             writer.writerows(results)
 
-        print(f"  -> Success! Wrote {len(results)} PI structures to {file_path}")
+        print(f"  -> Success! Wrote {len(results)} PI structures to {file_path}", flush=True)
     except Exception as e:
-        print(f"  [!] Error generating PI structures map: {e}")
+        print(f"  [!] Error generating PI structures map: {e}", flush=True)
+        raise
 
-def export_slim_planets(conn, output_dir):
-    """Generates a slim SDE_Planets.csv mapping celestial itemIDs to planet types."""
-    print("Generating SDE_Planets.csv (Slim Celestial Map)...", flush=True)
-    cursor = conn.cursor()
-
-    query = """
-        SELECT 
-            d.itemID,
-            d.solarSystemID,
-            d.typeID,
-            t.typeName,
-            d.itemName
-        FROM mapDenormalize d
-        JOIN invTypes t ON d.typeID = t.typeID
-        WHERE d.groupID = 7
-        ORDER BY d.solarSystemID ASC, d.itemID ASC
-    """
-    try:
-        cursor.execute(query)
-        results = cursor.fetchall()
-        file_path = os.path.join(output_dir, "SDE_Planets.csv")
-
-        with open(file_path, mode='w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
-            writer.writerow(['itemID', 'solarSystemID', 'typeID', 'typeName', 'itemName'])
-            writer.writerows(results)
-
-        print(f"  -> Success! Wrote {len(results)} planets to {file_path}", flush=True)
-    except Exception as e:
-        print(f"  [!] Error generating slim planets: {e}", flush=True)
 
 def export_encryptor_matrix(conn, output_dir):
     """Generates the custom SDE_Encryptor_Matrix.csv mapping Type IDs to their Dogma multipliers."""
-    print("Generating SDE_Encryptor_Matrix.csv (The Encryptor Matrix)...")
+    print("Generating SDE_Encryptor_Matrix.csv (The Encryptor Matrix)...", flush=True)
     cursor = conn.cursor()
-    
+
     # Using Market Group 1873 (Decryptors) to ensure clean data
     query = """
         SELECT 
@@ -193,38 +212,43 @@ def export_encryptor_matrix(conn, output_dir):
         cursor.execute(query)
         results = cursor.fetchall()
         file_path = os.path.join(output_dir, "SDE_Encryptor_Matrix.csv")
-        
+
+        written = 0
         with open(file_path, mode='w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerow(['typeID', 'typeName', 'probModifier', 'runModifier', 'meModifier', 'teModifier'])
             writer.writerow([0, 'None', 1.0, 0, 0, 0])
-            
+
             for row in results:
                 type_id, name, prob, run, me, te = row
-                if not is_tq_safe(name): continue
-                    
+                if not is_tq_safe(name):
+                    continue
+
                 prob_val = round(prob, 2) if prob is not None else 1.0
-                run_val  = int(run) if run is not None else 0
-                me_val   = int(me) if me is not None else 0
-                te_val   = int(te) if te is not None else 0
+                run_val = int(run) if run is not None else 0
+                me_val = int(me) if me is not None else 0
+                te_val = int(te) if te is not None else 0
                 writer.writerow([type_id, name, prob_val, run_val, me_val, te_val])
-                
-        print(f"  -> Success! Wrote {len(results)} encryptor profiles to {file_path}")
+                written += 1
+
+        print(f"  -> Success! Wrote {written} encryptor profiles to {file_path}", flush=True)
     except Exception as e:
-        print(f"  [!] Error generating encryptor matrix: {e}")
+        print(f"  [!] Error generating encryptor matrix: {e}", flush=True)
+        raise
+
 
 def export_all_tables():
     if not os.path.exists(DB_NAME):
-        print(f"CRITICAL ERROR: {DB_NAME} not found.")
-        print("Please run the builder (run_windows.ps1) first.")
+        print(f"CRITICAL ERROR: {DB_NAME} not found.", flush=True)
+        print("Please run the builder (run_windows.ps1) first.", flush=True)
         return
 
     if not os.path.exists(OUTPUT_DIR):
         try:
             os.makedirs(OUTPUT_DIR)
-            print(f"Created output directory: {OUTPUT_DIR}")
+            print(f"Created output directory: {OUTPUT_DIR}", flush=True)
         except OSError as e:
-            print(f"Error creating directory {OUTPUT_DIR}: {e}")
+            print(f"Error creating directory {OUTPUT_DIR}: {e}", flush=True)
             return
 
     conn = sqlite3.connect(DB_NAME)
@@ -233,40 +257,41 @@ def export_all_tables():
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
     tables = cursor.fetchall()
 
-    print(f"--- Found {len(tables)} tables. Exporting to '{OUTPUT_DIR}'... ---")
+    print(f"--- Found {len(tables)} tables. Exporting to '{OUTPUT_DIR}'... ---", flush=True)
 
     for table_tuple in tables:
         table_name = table_tuple[0]
-        
+
         if table_name.startswith("sqlite_") or table_name == "alembic_version":
             continue
 
-        print(f"Exporting {table_name}.csv...")
+        print(f"Exporting {table_name}.csv...", flush=True)
         file_path = os.path.join(OUTPUT_DIR, f"{table_name}.csv")
-        
+
         try:
             cursor.execute(f"SELECT * FROM {table_name}")
             rows = cursor.fetchall()
             headers = [description[0] for description in cursor.description]
-            
+
             with open(file_path, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow(headers)
                 if rows:
                     writer.writerows(rows)
-                
-        except Exception as e:
-            print(f"  [!] Error exporting {table_name}: {e}")
 
-    print("\n--- Starting Custom Data Exports ---")
+        except Exception as e:
+            print(f"  [!] Error exporting {table_name}: {e}", flush=True)
+
+    print("\n--- Starting Custom Data Exports ---", flush=True)
     export_repro_bonuses(conn, OUTPUT_DIR)
     export_slim_planets(conn, OUTPUT_DIR)
     export_ore_skill_map(conn, OUTPUT_DIR)
     export_pi_structures(conn, OUTPUT_DIR)
     export_encryptor_matrix(conn, OUTPUT_DIR)
-    
+
     conn.close()
-    print(f"\n--- Full Export Complete. Check the folder: {OUTPUT_DIR} ---")
+    print(f"\n--- Full Export Complete. Check the folder: {OUTPUT_DIR} ---", flush=True)
+
 
 if __name__ == "__main__":
     export_all_tables()
