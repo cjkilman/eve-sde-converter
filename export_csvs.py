@@ -57,71 +57,53 @@ def export_repro_bonuses(conn, output_dir):
     except Exception as e:
         print(f"  [!] Error generating repro bonuses: {e}")
 
-def export_slim_planets(conn, output_dir):
-    """Generates a lean SDE_Planets.csv for Google Sheets name resolution."""
-    print("Generating SDE_Planets.csv (Slim Celestial Map)...")
-    cursor = conn.cursor()
-    
-    query = """
-        SELECT 
-            d.itemID as planetID,
-            s.solarSystemName || ' ' || 
-            CASE d.celestialIndex 
-                WHEN 1 THEN 'I' WHEN 2 THEN 'II' WHEN 3 THEN 'III' WHEN 4 THEN 'IV' 
-                WHEN 5 THEN 'V' WHEN 6 THEN 'VI' WHEN 7 THEN 'VII' WHEN 8 THEN 'VIII' 
-                WHEN 9 THEN 'IX' WHEN 10 THEN 'X' ELSE d.celestialIndex END as planetName,
-            s.solarSystemName
-        FROM mapDenormalize d
-        JOIN mapSolarSystems s ON d.solarSystemID = s.solarSystemID
-        WHERE d.groupID = (SELECT groupID FROM invGroups WHERE groupName = 'Planet')
-    """
-    try:
-        cursor.execute(query)
-        results = cursor.fetchall()
-        file_path = os.path.join(output_dir, "SDE_Planets.csv")
-        
-        with open(file_path, mode='w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
-            writer.writerow(['planetID', 'planetName', 'solarSystemName'])
-            writer.writerows(results)
-            
-        print(f"  -> Success! Wrote {len(results)} planets to {file_path}")
-    except Exception as e:
-        print(f"  [!] Error generating slim planets: {e}")
-
 def export_ore_skill_map(conn, output_dir):
-    """Generates the bridge between Ore/Ice and the 2% bonus skills."""
+    """Generates the bridge between Ore/Ice/Scrap and the 2% bonus skills."""
     print("Generating SDE_oreProcessingGroups.csv (The Skill Bridge)...")
     cursor = conn.cursor()
-    
+
     query = """
     SELECT 
         it.typeID,
         CASE 
-            WHEN ig.groupID IN (450, 451, 452, 453) THEN 'Simple Ore Processing'
-            WHEN ig.groupID IN (454, 455, 456, 457, 458) THEN 'Coherent Ore Processing'
-            WHEN ig.groupID IN (459, 460, 461) THEN 'Variegated Ore Processing'
-            WHEN ig.groupID IN (467, 468, 469) THEN 'Complex Ore Processing'
+            -- Simple Ore Processing (Veldspar, Scordite, Pyroxeres, Plagioclase + Triglavian/Aberrant)
+            WHEN ig.groupID IN (458, 459, 460, 462)
+                 OR LOWER(it.typeName) LIKE '%aberrant %' THEN 'Simple Ore Processing'
+            -- Coherent Ore Processing (Omber, Kernite, Jaspet, Hemorphite, Hedbergite)
+            WHEN ig.groupID IN (454, 455, 456, 457, 469) THEN 'Coherent Ore Processing'
+            -- Variegated Ore Processing (Gneiss, Dark Ochre, Crokite)
+            WHEN ig.groupID IN (452, 453, 467) THEN 'Variegated Ore Processing'
+            -- Complex Ore Processing (Bistot, Arkonor, Spodumain)
+            WHEN ig.groupID IN (450, 451, 461) THEN 'Complex Ore Processing'
+            -- Mercoxit & Abyssal
+            WHEN ig.groupID = 468 THEN 'Mercoxit Ore Processing'
+            WHEN ig.groupID = 1996 THEN 'Abyssal Ore Processing'
+            -- Moon Ores (Exact in-game Resource Processing skills by rarity tier)
+            WHEN ig.groupID = 1884 THEN 'Ubiquitous Moon Ore Processing'
+            WHEN ig.groupID = 1920 THEN 'Common Moon Ore Processing'
+            WHEN ig.groupID = 1921 THEN 'Uncommon Moon Ore Processing'
+            WHEN ig.groupID = 1922 THEN 'Rare Moon Ore Processing'
+            WHEN ig.groupID = 1923 THEN 'Exceptional Moon Ore Processing'
+            -- Ice
             WHEN ig.groupID = 465 THEN 'Ice Processing'
-            WHEN ig.categoryID = 65 THEN 'Moon Ore Processing'
-            WHEN ig.categoryID = 16 THEN 'Gas Cloud Harvesting'
             ELSE 'Scrapmetal Processing'
         END as requiredSkill
     FROM invTypes it
     JOIN invGroups ig ON it.groupID = ig.groupID
-    WHERE ig.categoryID IN (16, 25, 42, 65) 
-    AND ig.groupID != 4030 
+    WHERE ig.categoryID IN (25, 42, 65)
+      AND ig.groupID != 4030
+    ORDER BY it.typeID ASC
     """
     try:
         cursor.execute(query)
         results = cursor.fetchall()
         file_path = os.path.join(output_dir, "SDE_oreProcessingGroups.csv")
-        
+
         with open(file_path, mode='w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerow(['typeID', 'requiredSkill'])
             writer.writerows(results)
-            
+
         print(f"  -> Success! Wrote {len(results)} skill mappings to {file_path}")
     except Exception as e:
         print(f"  [!] Error generating skill map: {e}")
